@@ -129,10 +129,26 @@ export async function syncWithOneDriveExcel(): Promise<ExcelSyncResult> {
     "Content-Type": "application/json",
   };
 
-  const usedRes = await fetch(
-    `${GRAPH_BASE}/me/drive/items/${item}/workbook/worksheets/${sheet}/usedRange(valuesOnly=true)`,
-    { headers }
-  );
+  const usedUrl = `${GRAPH_BASE}/me/drive/items/${item}/workbook/worksheets/${sheet}/usedRange(valuesOnly=true)`;
+  let usedRes = await fetch(usedUrl, { headers });
+
+  if (usedRes.status === 404) {
+    const createSheetRes = await fetch(
+      `${GRAPH_BASE}/me/drive/items/${item}/workbook/worksheets/add`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: config.excelSheetName || "FinanCraft" }),
+      }
+    );
+    if (!createSheetRes.ok) {
+      const errText = await createSheetRes.text();
+      throw new Error(
+        `Não foi possível criar a aba '${config.excelSheetName}': ${errText.slice(0, 180)}`
+      );
+    }
+    usedRes = await fetch(usedUrl, { headers });
+  }
 
   if (!usedRes.ok) {
     const errText = await usedRes.text();
@@ -145,7 +161,10 @@ export async function syncWithOneDriveExcel(): Promise<ExcelSyncResult> {
     values?: unknown[][];
     rowCount?: number;
   };
-  const rows = usedData.values ?? [];
+  const rawValues = usedData.values ?? [];
+  const rows = rawValues.filter((r) =>
+    r.some((cell) => String(cell ?? "").trim() !== "")
+  );
 
   let imported = 0;
   const startIdx = rows.length > 0 && String(rows[0][0]).toLowerCase().includes("data") ? 1 : 0;
