@@ -7,13 +7,20 @@ export async function GET(request: NextRequest) {
   const origin = request.nextUrl.origin;
 
   if (error || !code) {
-    return NextResponse.redirect(`${origin}/?excel=error`);
+    const desc =
+      request.nextUrl.searchParams.get("error_description") || error || "no_code";
+    return NextResponse.redirect(
+      `${origin}/?excel=error&msg=${encodeURIComponent(desc)}`
+    );
   }
 
   try {
     await exchangeMicrosoftCode(code, origin);
     return NextResponse.redirect(`${origin}/?excel=connected`);
-  } catch {
-    return NextResponse.redirect(`${origin}/?excel=error`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "oauth_exchange_failed";
+    return NextResponse.redirect(
+      `${origin}/?excel=error&msg=${encodeURIComponent(msg)}`
+    );
   }
 }
