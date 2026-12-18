@@ -1,0 +1,16 @@
+{
+  "name": "FinanCraft — Copiloto de Finanças",
+  "short_name": "FinanCraft",
+  "description": "Copiloto financeiro pessoal por voz e texto natural com alertas de orçamento.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F6F3",
+  "theme_color": "#111111",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
