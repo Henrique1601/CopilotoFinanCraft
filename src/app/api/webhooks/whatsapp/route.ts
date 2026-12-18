@@ -6,7 +6,8 @@ import {
   isWebhookProcessed,
   markWebhookProcessed,
 } from "@/lib/db";
-import { parseNaturalFinanceInput } from "@/lib/parser";
+import { triggerBackgroundExcelSync } from "@/lib/excel";
+import { parseNaturalFinanceInputs } from "@/lib/parser";
 import {
   extractEvolutionMessage,
   sendEvolutionReply,
@@ -79,22 +80,33 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, ignored: "empty-text" });
     }
 
-    const parsed = await parseNaturalFinanceInput(textToParse);
-    const tx = createTransaction({
-      amount: parsed.amount,
-      type: parsed.type,
-      category: parsed.category,
-      description: parsed.description,
-      rawInput: textToParse,
-      source: "whatsapp",
-      occurredAt: parsed.occurredAt,
-      externalId: `wa:${msg.messageId}`,
-    });
+    const parsedList = await parseNaturalFinanceInputs(textToParse);
+    const createdList = parsedList.map((item, idx) =>
+      createTransaction({
+        amount: item.amount,
+        type: item.type,
+        category: item.category,
+        description: item.description,
+        rawInput: textToParse,
+        source: "whatsapp",
+        occurredAt: item.occurredAt,
+        externalId:
+          parsedList.length > 1
+            ? `wa:${msg.messageId}:${idx + 1}`
+            : `wa:${msg.messageId}`,
+      })
+    );
 
-    const summary = getMonthlySummary(parsed.occurredAt.slice(0, 7));
+    triggerBackgroundExcelSync();
+
+    const tx = createdList[0];
+    const summary = getMonthlySummary(tx.occurredAt.slice(0, 7));
     const catAlert = summary.alerts.find((a) => a.category === tx.category);
 
-    let replyText = `Registrado: ${tx.category} (${formatBRL(tx.amount)}) em ${tx.occurredAt.split("-").reverse().join("/")}.`;
+    let replyText =
+      createdList.length > 1
+        ? `Registrado em ${createdList.length}x: ${tx.category} (${formatBRL(tx.amount)}/mês) a partir de ${tx.occurredAt.split("-").reverse().join("/")}.`
+        : `Registrado: ${tx.category} (${formatBRL(tx.amount)}) em ${tx.occurredAt.split("-").reverse().join("/")}.`;
     if (catAlert && catAlert.status === "exceeded") {
       replyText += ` Alerta: orçamento de ${tx.category} estourado (${catAlert.percentage}%).`;
     } else if (catAlert && catAlert.status === "warning") {

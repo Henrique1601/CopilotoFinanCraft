@@ -47,6 +47,7 @@ export interface TransactionRecord {
   createdAt: string;
   externalId: string | null;
   syncedToExcel: number;
+  isRecurring: number;
 }
 
 export interface BudgetRecord {
@@ -67,6 +68,8 @@ export interface MonthlySummary {
   totalIncome: number;
   totalExpense: number;
   balance: number;
+  prevMonthExpense: number;
+  expenseDeltaPct: number | null;
   byCategory: Array<{ category: Category; total: number }>;
   alerts: BudgetAlert[];
 }

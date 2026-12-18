@@ -339,6 +339,71 @@ async function parseWithOpenAI(
   return parsed.success ? parsed.data : null;
 }
 
+function addMonthsIso(baseIso: string, monthsToAdd: number): string {
+  const [y, m, d] = baseIso.split("-").map(Number);
+  const target = new Date(y, (m || 1) - 1 + monthsToAdd, 1);
+  const lastDay = new Date(
+    target.getFullYear(),
+    target.getMonth() + 1,
+    0
+  ).getDate();
+  const safeDay = Math.min(d || 1, lastDay);
+  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}-${String(safeDay).padStart(2, "0")}`;
+}
+
+function detectInstallments(
+  rawText: string
+): { count: number; perInstallment: number } | null {
+  const perMatch = rawText.match(
+    /\b(\d{1,2})\s*x\s+(?:de\s+)?(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)\b/i
+  );
+  if (perMatch) {
+    const count = Number(perMatch[1]);
+    const val = Number(perMatch[2].replace(",", "."));
+    if (count >= 2 && count <= 24 && Number.isFinite(val) && val > 0) {
+      return { count, perInstallment: val };
+    }
+  }
+
+  const totalMatch = rawText.match(
+    /(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)\s+(?:em|parcelado\s+em)\s+(\d{1,2})\s*x\b/i
+  );
+  if (totalMatch) {
+    const total = Number(totalMatch[1].replace(",", "."));
+    const count = Number(totalMatch[2]);
+    if (count >= 2 && count <= 24 && Number.isFinite(total) && total > 0) {
+      return {
+        count,
+        perInstallment: Math.round((total / count) * 100) / 100,
+      };
+    }
+  }
+
+  return null;
+}
+
+export async function parseNaturalFinanceInputs(
+  rawText: string,
+  baseDateIso = formatDateLocal(new Date())
+): Promise<ParsedTransaction[]> {
+  const base = await parseNaturalFinanceInput(rawText, baseDateIso);
+  const installment = detectInstallments(rawText);
+  if (!installment) return [base];
+
+  const results: ParsedTransaction[] = [];
+  for (let i = 0; i < installment.count; i++) {
+    const suffix = ` (${i + 1}/${installment.count})`;
+    const maxDesc = 120 - suffix.length;
+    results.push({
+      ...base,
+      amount: installment.perInstallment,
+      occurredAt: addMonthsIso(base.occurredAt, i),
+      description: `${base.description.slice(0, maxDesc)}${suffix}`,
+    });
+  }
+  return results;
+}
+
 export async function parseNaturalFinanceInput(
   rawText: string,
   baseDateIso = formatDateLocal(new Date())

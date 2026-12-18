@@ -12,6 +12,7 @@ export default function IntegrationsPanel({
   const [saving, setSaving] = useState(false);
   const [syncingExcel, setSyncingExcel] = useState(false);
   const [testingWa, setTestingWa] = useState(false);
+  const [sendingSummary, setSendingSummary] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{
     kind: "success" | "error";
     text: string;
@@ -130,6 +131,41 @@ export default function IntegrationsPanel({
       setStatusMsg({ kind: "error", text: "Erro ao testar webhook." });
     } finally {
       setTestingWa(false);
+    }
+  };
+
+  const handleSendSummary = async () => {
+    setSendingSummary(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/webhooks/whatsapp/summary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setStatusMsg({
+          kind: "error",
+          text: data.error || "Não foi possível enviar o resumo.",
+        });
+        return;
+      }
+      setStatusMsg({
+        kind: "success",
+        text: `Resumo enviado no WhatsApp: ${data.message}`,
+      });
+    } catch {
+      setStatusMsg({
+        kind: "error",
+        text: "Erro de conexão ao enviar resumo.",
+      });
+    } finally {
+      setSendingSummary(false);
     }
   };
 
@@ -330,16 +366,24 @@ export default function IntegrationsPanel({
             />
           </div>
 
-          <button
-            type="button"
-            onClick={handleSimulateWhatsApp}
-            disabled={testingWa}
-            className="w-full rounded-[6px] border border-[#EAEAEA] bg-white px-3 py-2 text-xs font-medium text-[#111111] transition hover:border-[#111111] disabled:opacity-40"
-          >
-            {testingWa
-              ? "Simulando..."
-              : "Simular mensagem WhatsApp"}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleSimulateWhatsApp}
+              disabled={testingWa}
+              className="rounded-[6px] border border-[#EAEAEA] bg-white px-3 py-2 text-xs font-medium text-[#111111] transition hover:border-[#111111] disabled:opacity-40"
+            >
+              {testingWa ? "Simulando..." : "Simular mensagem"}
+            </button>
+            <button
+              type="button"
+              onClick={handleSendSummary}
+              disabled={sendingSummary}
+              className="rounded-[6px] border border-[#EAEAEA] bg-white px-3 py-2 text-xs font-medium text-[#111111] transition hover:border-[#111111] disabled:opacity-40"
+            >
+              {sendingSummary ? "Enviando..." : "Enviar resumo"}
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center justify-end gap-3 md:col-span-2">

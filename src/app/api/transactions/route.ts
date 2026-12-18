@@ -5,12 +5,14 @@ import {
   getMonthlySummary,
   listTransactions,
 } from "@/lib/db";
-import { parseNaturalFinanceInput } from "@/lib/parser";
+import { triggerBackgroundExcelSync } from "@/lib/excel";
+import { parseNaturalFinanceInputs } from "@/lib/parser";
 import { CATEGORIES } from "@/lib/types";
 
 const CreateBodySchema = z.object({
   rawInput: z.string().min(1).max(400),
   source: z.enum(["voice", "text"]).default("text"),
+  isRecurring: z.boolean().optional(),
   override: z
     .object({
       amount: z.number().positive(),
@@ -43,26 +45,37 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { rawInput, source, override } = parsedBody.data;
-    const structured = override
-      ? { ...override, confidence: "local" as const }
-      : await parseNaturalFinanceInput(rawInput);
+    const { rawInput, source, isRecurring, override } = parsedBody.data;
+    const items = override
+      ? [{ ...override, confidence: "local" as const }]
+      : await parseNaturalFinanceInputs(rawInput);
 
-    const transaction = createTransaction({
-      amount: structured.amount,
-      type: structured.type,
-      category: structured.category,
-      description: structured.description,
-      rawInput,
-      source,
-      occurredAt: structured.occurredAt,
-    });
+    const created = items.map((item) =>
+      createTransaction({
+        amount: item.amount,
+        type: item.type,
+        category: item.category,
+        description: item.description,
+        rawInput,
+        source,
+        occurredAt: item.occurredAt,
+        isRecurring: isRecurring ? 1 : 0,
+      })
+    );
 
-    const month = structured.occurredAt.slice(0, 7);
+    triggerBackgroundExcelSync();
+
+    const first = created[0];
+    const month = first.occurredAt.slice(0, 7);
     const summary = getMonthlySummary(month);
 
     return NextResponse.json(
-      { transaction, summary, confidence: structured.confidence },
+      {
+        transaction: first,
+        transactions: created,
+        summary,
+        confidence: items[0].confidence,
+      },
       { status: 201 }
     );
   } catch (err) {

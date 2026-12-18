@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  BudgetAlert,
-  Category,
-  MonthlySummary,
-  TransactionRecord,
+import {
+  CATEGORIES,
+  type BudgetAlert,
+  type Category,
+  type MonthlySummary,
+  type TransactionRecord,
 } from "@/lib/types";
 import {
   BrandMark,
@@ -41,7 +42,7 @@ declare global {
 const EXAMPLE_PROMPTS = [
   "Gastei 48,90 no mercado hoje",
   "Paguei 32 no Uber ontem",
-  "Assinatura Spotify 21,90",
+  "Comprei tênis em 3x de 150",
   "Recebi 1850 de freelance",
 ];
 
@@ -96,6 +97,16 @@ export default function FinanCraftApp({
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [editingLimit, setEditingLimit] = useState("");
   const [showIntegrations, setShowIntegrations] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterCategory, setFilterCategory] = useState<string>("all");
+  const [filterSource, setFilterSource] = useState<string>("all");
+
+  const [editingTxId, setEditingTxId] = useState<number | null>(null);
+  const [editTxDesc, setEditTxDesc] = useState("");
+  const [editTxAmount, setEditTxAmount] = useState("");
+  const [editTxCategory, setEditTxCategory] = useState<Category>("Outros");
+  const [editTxType, setEditTxType] = useState<"expense" | "income">("expense");
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -240,6 +251,78 @@ export default function FinanCraftApp({
       await fetchMonthData(month);
     }
   };
+
+  const startEditTx = (tx: TransactionRecord) => {
+    setEditingTxId(tx.id);
+    setEditTxDesc(tx.description);
+    setEditTxAmount(String(tx.amount));
+    setEditTxCategory(tx.category);
+    setEditTxType(tx.type);
+  };
+
+  const handleSaveTxEdit = async (id: number) => {
+    const amount = Number(editTxAmount.replace(",", "."));
+    if (!editTxDesc.trim() || !Number.isFinite(amount) || amount <= 0) {
+      setEditingTxId(null);
+      return;
+    }
+    const res = await fetch(`/api/transactions/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        description: editTxDesc.trim(),
+        amount,
+        category: editTxCategory,
+        type: editTxType,
+      }),
+    });
+    if (res.ok) {
+      setEditingTxId(null);
+      await fetchMonthData(month);
+    }
+  };
+
+  const handleToggleRecurring = async (tx: TransactionRecord) => {
+    const res = await fetch(`/api/transactions/${tx.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isRecurring: tx.isRecurring ? 0 : 1 }),
+    });
+    if (res.ok) {
+      await fetchMonthData(month);
+    }
+  };
+
+  const handleImportRecurring = async () => {
+    const res = await fetch("/api/transactions/recurring", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ month }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { cloned: number };
+      await fetchMonthData(month);
+      setFeedback({
+        kind: "success",
+        text:
+          data.cloned > 0
+            ? `${data.cloned} conta(s) fixa(s) importada(s) do mês anterior.`
+            : "Nenhuma conta fixa pendente para importar do mês anterior.",
+      });
+    }
+  };
+
+  const filteredTransactions = transactions.filter((tx) => {
+    if (filterCategory !== "all" && tx.category !== filterCategory) return false;
+    if (filterSource !== "all" && tx.source !== filterSource) return false;
+    if (
+      searchQuery.trim() &&
+      !tx.description.toLowerCase().includes(searchQuery.trim().toLowerCase())
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   const handleSaveBudget = async (category: Category) => {
     const parsed = Number(editingLimit.replace(",", "."));
@@ -472,6 +555,11 @@ export default function FinanCraftApp({
               style={{ width: `${incomeRatio}%` }}
             />
           </div>
+          <p className="font-data mt-2 text-[11px] text-[#787774]">
+            {summary.expenseDeltaPct !== null
+              ? `${summary.expenseDeltaPct > 0 ? "+" : ""}${summary.expenseDeltaPct}% gastos vs. mês anterior`
+              : "Sem histórico de gastos no mês anterior"}
+          </p>
         </div>
 
         {/* Card 3: Alertas Proativos */}
@@ -521,74 +609,189 @@ export default function FinanCraftApp({
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Extrato Cronológico */}
         <div className="rounded-[10px] border border-[#EAEAEA] bg-white p-6 lg:col-span-7">
-          <div className="mb-4 flex items-center justify-between border-b border-[#EAEAEA] pb-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EAEAEA] pb-3">
             <h2 className="font-editorial text-xl font-medium tracking-[-0.02em] text-[#111111]">
               Extrato do mês
             </h2>
-            <span className="font-data text-xs text-[#787774]">
-              {transactions.length} itens
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleImportRecurring}
+                className="rounded-[6px] border border-[#EAEAEA] bg-[#FBFBFA] px-2.5 py-1 text-[11px] font-medium text-[#111111] transition hover:border-[#111111]"
+              >
+                Importar fixas
+              </button>
+              <span className="font-data text-xs text-[#787774]">
+                {filteredTransactions.length} itens
+              </span>
+            </div>
           </div>
 
-          {transactions.length === 0 ? (
+          <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar descrição..."
+              className="rounded-[6px] border border-[#EAEAEA] bg-[#FBFBFA] px-3 py-1.5 text-xs text-[#111111] placeholder-[#787774] outline-none focus:border-[#111111]"
+            />
+            <select
+              value={filterCategory}
+              onChange={(e) => setFilterCategory(e.target.value)}
+              className="rounded-[6px] border border-[#EAEAEA] bg-[#FBFBFA] px-2.5 py-1.5 text-xs text-[#111111] outline-none focus:border-[#111111]"
+            >
+              <option value="all">Todas categorias</option>
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filterSource}
+              onChange={(e) => setFilterSource(e.target.value)}
+              className="rounded-[6px] border border-[#EAEAEA] bg-[#FBFBFA] px-2.5 py-1.5 text-xs text-[#111111] outline-none focus:border-[#111111]"
+            >
+              <option value="all">Todas origens</option>
+              <option value="voice">Voz</option>
+              <option value="text">Texto</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="excel">Excel</option>
+            </select>
+          </div>
+
+          {filteredTransactions.length === 0 ? (
             <div className="py-10 text-center">
               <p className="text-sm text-[#787774]">
-                Nenhum lançamento em {formatMonthLabel(month)}.
+                Nenhum lançamento encontrado em {formatMonthLabel(month)}.
               </p>
               <p className="mt-1 text-xs text-[#787774]">
-                Use o microfone ou digite acima para registrar o primeiro.
+                Use o microfone, digite acima ou ajuste os filtros.
               </p>
             </div>
           ) : (
             <ul className="divide-y divide-[#EAEAEA]">
-              {transactions.map((tx) => (
-                <li
-                  key={tx.id}
-                  className="flex items-center justify-between gap-3 py-3.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-medium text-[#111111]">
-                        {tx.description}
-                      </span>
-                      <span className="rounded-full bg-[#E1F3FE] px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.05em] text-[#1F6C9F]">
-                        {tx.category}
-                      </span>
-                      <span className="font-data rounded-[4px] border border-[#EAEAEA] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] text-[#787774]">
-                        {tx.source === "voice"
-                          ? "voz"
-                          : tx.source === "whatsapp"
-                            ? "whatsapp"
-                            : tx.source === "excel"
-                              ? "excel"
-                              : "texto"}
-                      </span>
-                    </div>
-                    <p className="font-data mt-0.5 text-xs text-[#787774]">
-                      {tx.occurredAt.split("-").reverse().join("/")}
-                    </p>
-                  </div>
+              {filteredTransactions.map((tx) => (
+                <li key={tx.id} className="py-3.5">
+                  {editingTxId === tx.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleSaveTxEdit(tx.id);
+                      }}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={editTxDesc}
+                        onChange={(e) => setEditTxDesc(e.target.value)}
+                        className="min-w-[140px] flex-1 rounded-[4px] border border-[#111111] px-2 py-1 text-xs outline-none"
+                      />
+                      <select
+                        value={editTxCategory}
+                        onChange={(e) =>
+                          setEditTxCategory(e.target.value as Category)
+                        }
+                        className="rounded-[4px] border border-[#EAEAEA] bg-white px-2 py-1 text-xs outline-none"
+                      >
+                        {CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={editTxType}
+                        onChange={(e) =>
+                          setEditTxType(e.target.value as "expense" | "income")
+                        }
+                        className="rounded-[4px] border border-[#EAEAEA] bg-white px-2 py-1 text-xs outline-none"
+                      >
+                        <option value="expense">Saída</option>
+                        <option value="income">Entrada</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={editTxAmount}
+                        onChange={(e) => setEditTxAmount(e.target.value)}
+                        className="font-data w-20 rounded-[4px] border border-[#111111] px-2 py-1 text-right text-xs outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-[4px] bg-[#111111] px-2.5 py-1 text-xs text-white"
+                      >
+                        Salvar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingTxId(null)}
+                        className="rounded-[4px] border border-[#EAEAEA] px-2 py-1 text-xs text-[#787774]"
+                      >
+                        Cancelar
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => startEditTx(tx)}
+                            className="truncate text-left text-sm font-medium text-[#111111] hover:underline"
+                          >
+                            {tx.description}
+                          </button>
+                          <span className="rounded-full bg-[#E1F3FE] px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.05em] text-[#1F6C9F]">
+                            {tx.category}
+                          </span>
+                          <span className="font-data rounded-[4px] border border-[#EAEAEA] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] text-[#787774]">
+                            {tx.source === "voice"
+                              ? "voz"
+                              : tx.source === "whatsapp"
+                                ? "whatsapp"
+                                : tx.source === "excel"
+                                  ? "excel"
+                                  : "texto"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRecurring(tx)}
+                            className={`rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                              tx.isRecurring
+                                ? "border-[#346538] bg-[#EDF3EC] text-[#346538]"
+                                : "border-[#EAEAEA] bg-white text-[#787774] hover:border-[#111111]"
+                            }`}
+                          >
+                            {tx.isRecurring ? "Fixa" : "Avulsa"}
+                          </button>
+                        </div>
+                        <p className="font-data mt-0.5 text-xs text-[#787774]">
+                          {tx.occurredAt.split("-").reverse().join("/")}
+                        </p>
+                      </div>
 
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`font-data text-sm font-medium ${
-                        tx.type === "income"
-                          ? "text-[#346538]"
-                          : "text-[#111111]"
-                      }`}
-                    >
-                      {tx.type === "income" ? "+" : "-"}
-                      {formatBRL(tx.amount)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(tx.id)}
-                      aria-label={`Excluir ${tx.description}`}
-                      className="rounded-[4px] p-1.5 text-[#787774] transition hover:bg-[#FDEBEC] hover:text-[#9F2F2D]"
-                    >
-                      <TrashIcon className="h-4 w-4" />
-                    </button>
-                  </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`font-data text-sm font-medium ${
+                            tx.type === "income"
+                              ? "text-[#346538]"
+                              : "text-[#111111]"
+                          }`}
+                        >
+                          {tx.type === "income" ? "+" : "-"}
+                          {formatBRL(tx.amount)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(tx.id)}
+                          aria-label={`Excluir ${tx.description}`}
+                          className="rounded-[4px] p-1.5 text-[#787774] transition hover:bg-[#FDEBEC] hover:text-[#9F2F2D]"
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

@@ -93,6 +93,12 @@ export function getDb(): DatabaseSync {
     "synced_to_excel",
     "INTEGER NOT NULL DEFAULT 0"
   );
+  ensureColumn(
+    db,
+    "transactions",
+    "is_recurring",
+    "INTEGER NOT NULL DEFAULT 0"
+  );
 
   const schemaRow = db
     .prepare(
@@ -170,7 +176,8 @@ const TX_SELECT = `
     occurred_at AS occurredAt,
     created_at AS createdAt,
     external_id AS externalId,
-    synced_to_excel AS syncedToExcel
+    synced_to_excel AS syncedToExcel,
+    is_recurring AS isRecurring
   FROM transactions
 `;
 
@@ -220,13 +227,14 @@ export function createTransaction(input: {
   occurredAt: string;
   externalId?: string | null;
   syncedToExcel?: number;
+  isRecurring?: number;
 }): TransactionRecord {
   const db = getDb();
   const info = db
     .prepare(
       `INSERT INTO transactions (
-         amount, type, category, description, raw_input, source, occurred_at, external_id, synced_to_excel
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         amount, type, category, description, raw_input, source, occurred_at, external_id, synced_to_excel, is_recurring
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       input.amount,
@@ -237,7 +245,8 @@ export function createTransaction(input: {
       input.source,
       input.occurredAt,
       input.externalId ?? null,
-      input.syncedToExcel ?? 0
+      input.syncedToExcel ?? 0,
+      input.isRecurring ?? 0
     );
 
   const row = db
@@ -245,6 +254,84 @@ export function createTransaction(input: {
     .get(Number(info.lastInsertRowid)) as unknown as TransactionRecord;
 
   return { ...row };
+}
+
+export function updateTransaction(
+  id: number,
+  patch: {
+    amount?: number;
+    type?: "expense" | "income";
+    category?: Category;
+    description?: string;
+    occurredAt?: string;
+    isRecurring?: number;
+  }
+): TransactionRecord | null {
+  const db = getDb();
+  const existing = db
+    .prepare(`${TX_SELECT} WHERE id = ?`)
+    .get(id) as unknown as TransactionRecord | undefined;
+  if (!existing) return null;
+
+  db.prepare(
+    `UPDATE transactions
+     SET amount = ?,
+         type = ?,
+         category = ?,
+         description = ?,
+         occurred_at = ?,
+         is_recurring = ?,
+         synced_to_excel = 0
+     WHERE id = ?`
+  ).run(
+    patch.amount ?? existing.amount,
+    patch.type ?? existing.type,
+    patch.category ?? existing.category,
+    patch.description ?? existing.description,
+    patch.occurredAt ?? existing.occurredAt,
+    patch.isRecurring ?? existing.isRecurring,
+    id
+  );
+
+  const updated = db
+    .prepare(`${TX_SELECT} WHERE id = ?`)
+    .get(id) as unknown as TransactionRecord;
+  return { ...updated };
+}
+
+export function cloneRecurringFromPreviousMonth(targetMonth: string): number {
+  const db = getDb();
+  const [y, m] = targetMonth.split("-").map(Number);
+  const prevDate = new Date(y, (m || 1) - 2, 1);
+  const prevMonth = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}`;
+
+  const recurring = db
+    .prepare(
+      `${TX_SELECT}
+       WHERE substr(occurred_at, 1, 7) = ? AND is_recurring = 1`
+    )
+    .all(prevMonth) as unknown as TransactionRecord[];
+
+  let cloned = 0;
+  for (const item of recurring) {
+    const extId = `rec:${item.id}:${targetMonth}`;
+    if (hasExternalTransaction(extId)) continue;
+    const day = item.occurredAt.slice(8, 10) || "05";
+    const occurredAt = `${targetMonth}-${day}`;
+    createTransaction({
+      amount: item.amount,
+      type: item.type,
+      category: item.category,
+      description: item.description,
+      rawInput: item.rawInput,
+      source: item.source,
+      occurredAt,
+      externalId: extId,
+      isRecurring: 1,
+    });
+    cloned++;
+  }
+  return cloned;
 }
 
 export function hasExternalTransaction(externalId: string): boolean {
@@ -332,11 +419,34 @@ export function getMonthlySummary(month?: string): MonthlySummary {
     })
     .sort((a, b) => b.percentage - a.percentage);
 
+  const [y, m] = targetMonth.split("-").map(Number);
+  const prevDate = new Date(y, (m || 1) - 2, 1);
+  const prevMonth = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}`;
+
+  const prevTotals = db
+    .prepare(
+      `SELECT COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS totalExpense
+       FROM transactions
+       WHERE substr(occurred_at, 1, 7) = ?`
+    )
+    .get(prevMonth) as unknown as { totalExpense: number };
+
+  const expenseDeltaPct =
+    prevTotals.totalExpense > 0
+      ? Math.round(
+          ((totals.totalExpense - prevTotals.totalExpense) /
+            prevTotals.totalExpense) *
+            100
+        )
+      : null;
+
   return {
     month: targetMonth,
     totalIncome: totals.totalIncome,
     totalExpense: totals.totalExpense,
     balance: totals.totalIncome - totals.totalExpense,
+    prevMonthExpense: prevTotals.totalExpense,
+    expenseDeltaPct,
     byCategory: byCategory.map((item) => ({ ...item })),
     alerts,
   };

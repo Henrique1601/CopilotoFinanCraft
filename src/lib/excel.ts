@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   createTransaction,
   getIntegrationConfig,
+  getMonthlySummary,
   getSetting,
   hasExternalTransaction,
   listUnsyncedTransactions,
@@ -333,11 +334,34 @@ export async function syncWithOneDriveExcel(): Promise<ExcelSyncResult> {
     exported = unsynced.length;
   }
 
+  // Atualiza bloco de resumo por categoria (colunas I:K) para fórmulas nas abas mensais
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const summary = getMonthlySummary(currentMonth);
+  const summaryRows: unknown[][] = [
+    [`Resumo (${currentMonth})`, "Gasto", "Limite"],
+    ...summary.alerts.map((a) => [a.category, a.spent, a.limit]),
+  ];
+  const summaryAddr = `I1:K${summaryRows.length}`;
+  await fetch(
+    `${GRAPH_BASE}/me/drive/items/${item}/workbook/worksheets/${sheet}/range(address='${summaryAddr}')`,
+    {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ values: summaryRows }),
+    }
+  );
+
   return {
     imported,
     exported,
     totalRowsInSheet: rows.length + exported,
   };
+}
+
+export function triggerBackgroundExcelSync(): void {
+  const cfg = getIntegrationConfig();
+  if (!cfg.hasMsAutoRefresh || !cfg.excelItemId) return;
+  void syncWithOneDriveExcel().catch(() => {});
 }
 
 function transactionToExcelRow(tx: TransactionRecord): unknown[] {
