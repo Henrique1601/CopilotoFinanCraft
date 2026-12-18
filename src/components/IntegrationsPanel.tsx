@@ -155,12 +155,18 @@ export default function IntegrationsPanel({
         <div className="flex flex-wrap gap-2">
           <span
             className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.05em] ${
-              config.hasMsToken
+              config.hasMsAutoRefresh
                 ? "bg-[#EDF3EC] text-[#346538]"
-                : "bg-[#FBF3DB] text-[#956400]"
+                : config.hasMsToken
+                  ? "bg-[#E1F3FE] text-[#1F6C9F]"
+                  : "bg-[#FBF3DB] text-[#956400]"
             }`}
           >
-            {config.hasMsToken ? "MS Token OK" : "MS Token ausente"}
+            {config.hasMsAutoRefresh
+              ? "Excel Auto-Refresh Ativo"
+              : config.hasMsToken
+                ? "Excel Token Temporário"
+                : "Excel sem token"}
           </span>
           <span
             className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.05em] ${
@@ -221,16 +227,35 @@ export default function IntegrationsPanel({
             Configure <code className="font-data">MS_ACCESS_TOKEN</code> (ou OAuth) no <code className="font-data">.env.local</code>.
           </p>
 
-          <button
-            type="button"
-            onClick={handleExcelSync}
-            disabled={syncingExcel}
-            className="w-full rounded-[6px] border border-[#111111] bg-white px-3 py-2 text-xs font-medium text-[#111111] transition hover:bg-[#111111] hover:text-white disabled:opacity-40"
-          >
-            {syncingExcel
-              ? "Sincronizando OneDrive..."
-              : "Sincronizar Excel agora"}
-          </button>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={handleExcelSync}
+              disabled={syncingExcel}
+              className="w-full rounded-[6px] border border-[#111111] bg-white px-3 py-2 text-xs font-medium text-[#111111] transition hover:bg-[#111111] hover:text-white disabled:opacity-40"
+            >
+              {syncingExcel
+                ? "Sincronizando OneDrive..."
+                : "Sincronizar Excel agora"}
+            </button>
+
+            {config.hasMsClientId ? (
+              <a
+                href="/api/integrations/excel/auth"
+                className="block w-full rounded-[6px] border border-[#EAEAEA] bg-white px-3 py-2 text-center text-xs font-medium text-[#111111] transition hover:border-[#111111]"
+              >
+                {config.hasMsAutoRefresh
+                  ? "Reconectar Microsoft (OAuth)"
+                  : "Ativar Renovação Automática (OAuth)"}
+              </a>
+            ) : (
+              <p className="text-[11px] text-[#787774]">
+                Para renovação automática permanente, adicione{" "}
+                <code className="font-data">MS_CLIENT_ID</code> no{" "}
+                <code className="font-data">.env.local</code>.
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Card WhatsApp Evolution API */}

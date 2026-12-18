@@ -78,5 +78,7 @@ export interface IntegrationConfig {
   evolutionInstance: string;
   whatsappAllowedNumber: string;
   hasMsToken: boolean;
+  hasMsAutoRefresh: boolean;
+  hasMsClientId: boolean;
   hasEvolutionKey: boolean;
 }

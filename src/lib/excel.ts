@@ -2,33 +2,54 @@ import crypto from "node:crypto";
 import {
   createTransaction,
   getIntegrationConfig,
+  getSetting,
   hasExternalTransaction,
   listUnsyncedTransactions,
   markTransactionsSynced,
+  setSetting,
 } from "./db";
 import { CATEGORIES, type Category, type TransactionRecord } from "./types";
 
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+const MS_SCOPES = "Files.ReadWrite offline_access";
 
-async function resolveMsAccessToken(): Promise<string> {
-  const direct = process.env.MS_ACCESS_TOKEN?.trim();
-  if (direct) return direct;
+let cachedAccessToken: string | null = null;
+let cachedTokenExpiresAt = 0;
 
+export function getMicrosoftAuthUrl(origin: string): string {
+  const clientId = process.env.MS_CLIENT_ID?.trim();
+  if (!clientId) {
+    throw new Error(
+      "Configure MS_CLIENT_ID no .env.local antes de iniciar o OAuth da Microsoft."
+    );
+  }
+  const redirectUri = `${origin}/api/integrations/excel/callback`;
+  const params = new URLSearchParams({
+    client_id: clientId,
+    response_type: "code",
+    redirect_uri: redirectUri,
+    response_mode: "query",
+    scope: MS_SCOPES,
+  });
+  return `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?${params.toString()}`;
+}
+
+export async function exchangeMicrosoftCode(
+  code: string,
+  origin: string
+): Promise<void> {
   const clientId = process.env.MS_CLIENT_ID?.trim();
   const clientSecret = process.env.MS_CLIENT_SECRET?.trim();
-  const refreshToken = process.env.MS_REFRESH_TOKEN?.trim();
-
-  if (!clientId || !refreshToken) {
-    throw new Error(
-      "Configure MS_ACCESS_TOKEN ou (MS_CLIENT_ID + MS_REFRESH_TOKEN) no .env.local para acessar o OneDrive."
-    );
+  if (!clientId) {
+    throw new Error("MS_CLIENT_ID ausente no .env.local.");
   }
 
   const body = new URLSearchParams({
     client_id: clientId,
-    refresh_token: refreshToken,
-    grant_type: "refresh_token",
-    scope: "Files.ReadWrite offline_access",
+    code,
+    redirect_uri: `${origin}/api/integrations/excel/callback`,
+    grant_type: "authorization_code",
+    scope: MS_SCOPES,
   });
   if (clientSecret) body.set("client_secret", clientSecret);
 
@@ -42,14 +63,79 @@ async function resolveMsAccessToken(): Promise<string> {
   );
 
   if (!res.ok) {
-    throw new Error("Falha ao renovar token OAuth da Microsoft.");
+    const err = await res.text();
+    throw new Error(`Falha ao trocar código OAuth: ${err.slice(0, 180)}`);
   }
 
-  const data = (await res.json()) as { access_token?: string };
-  if (!data.access_token) {
-    throw new Error("Resposta OAuth da Microsoft sem access_token.");
+  const data = (await res.json()) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+  };
+
+  if (data.refresh_token) {
+    setSetting("ms_refresh_token", data.refresh_token);
   }
-  return data.access_token;
+  if (data.access_token) {
+    cachedAccessToken = data.access_token;
+    cachedTokenExpiresAt = Date.now() + (data.expires_in ?? 3600) * 1000;
+  }
+}
+
+async function resolveMsAccessToken(): Promise<string> {
+  if (cachedAccessToken && Date.now() < cachedTokenExpiresAt - 60_000) {
+    return cachedAccessToken;
+  }
+
+  const clientId = process.env.MS_CLIENT_ID?.trim();
+  const clientSecret = process.env.MS_CLIENT_SECRET?.trim();
+  const refreshToken =
+    getSetting("ms_refresh_token") || process.env.MS_REFRESH_TOKEN?.trim();
+
+  if (clientId && refreshToken) {
+    const body = new URLSearchParams({
+      client_id: clientId,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+      scope: MS_SCOPES,
+    });
+    if (clientSecret) body.set("client_secret", clientSecret);
+
+    const res = await fetch(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      }
+    );
+
+    if (!res.ok) {
+      throw new Error("Falha ao renovar token OAuth da Microsoft.");
+    }
+
+    const data = (await res.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
+    if (!data.access_token) {
+      throw new Error("Resposta OAuth da Microsoft sem access_token.");
+    }
+    if (data.refresh_token) {
+      setSetting("ms_refresh_token", data.refresh_token);
+    }
+    cachedAccessToken = data.access_token;
+    cachedTokenExpiresAt = Date.now() + (data.expires_in ?? 3600) * 1000;
+    return cachedAccessToken;
+  }
+
+  const direct = process.env.MS_ACCESS_TOKEN?.trim();
+  if (direct) return direct;
+
+  throw new Error(
+    "Configure MS_CLIENT_ID + conecte via OAuth (renovação automática) ou informe MS_ACCESS_TOKEN no .env.local."
+  );
 }
 
 function parseExcelDate(raw: unknown): string | null {

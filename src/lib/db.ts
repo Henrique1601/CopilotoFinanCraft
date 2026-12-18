@@ -375,6 +375,11 @@ export function setSetting(key: string, value: string): void {
 }
 
 export function getIntegrationConfig(): IntegrationConfig {
+  const hasMsAutoRefresh = Boolean(
+    process.env.MS_CLIENT_ID?.trim() &&
+      (getSetting("ms_refresh_token") || process.env.MS_REFRESH_TOKEN?.trim())
+  );
+
   return {
     excelItemId:
       getSetting("excel_item_id") || process.env.MS_EXCEL_ITEM_ID || "",
@@ -393,10 +398,10 @@ export function getIntegrationConfig(): IntegrationConfig {
       process.env.WHATSAPP_ALLOWED_NUMBER ||
       "",
     hasMsToken: Boolean(
-      process.env.MS_ACCESS_TOKEN?.trim() ||
-        (process.env.MS_CLIENT_ID?.trim() &&
-          process.env.MS_REFRESH_TOKEN?.trim())
+      hasMsAutoRefresh || process.env.MS_ACCESS_TOKEN?.trim()
     ),
+    hasMsAutoRefresh,
+    hasMsClientId: Boolean(process.env.MS_CLIENT_ID?.trim()),
     hasEvolutionKey: Boolean(process.env.EVOLUTION_API_KEY?.trim()),
   };
 }
