@@ -14,6 +14,7 @@ import {
   StopIcon,
   TrashIcon,
 } from "./Icons";
+import IntegrationsPanel from "./IntegrationsPanel";
 
 interface SpeechRecognitionEventLike {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -94,6 +95,7 @@ export default function FinanCraftApp({
 
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [editingLimit, setEditingLimit] = useState("");
+  const [showIntegrations, setShowIntegrations] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -287,7 +289,18 @@ export default function FinanCraftApp({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setShowIntegrations((prev) => !prev)}
+            className={`mr-1 rounded-[6px] border px-3 py-1.5 text-xs font-medium transition ${
+              showIntegrations
+                ? "border-[#111111] bg-[#111111] text-white"
+                : "border-[#EAEAEA] bg-white text-[#111111] hover:bg-[#FBFBFA]"
+            }`}
+          >
+            Integrações
+          </button>
           <button
             type="button"
             onClick={() => handleMonthChange(-1)}
@@ -309,6 +322,10 @@ export default function FinanCraftApp({
           </button>
         </div>
       </header>
+
+      {showIntegrations && (
+        <IntegrationsPanel onDataChanged={() => fetchMonthData(month)} />
+      )}
 
       {/* Command Bar: Voz & Texto Natural */}
       <section className="mb-8 rounded-[10px] border border-[#EAEAEA] bg-white p-5 sm:p-6">
@@ -538,7 +555,13 @@ export default function FinanCraftApp({
                         {tx.category}
                       </span>
                       <span className="font-data rounded-[4px] border border-[#EAEAEA] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] text-[#787774]">
-                        {tx.source === "voice" ? "voz" : "texto"}
+                        {tx.source === "voice"
+                          ? "voz"
+                          : tx.source === "whatsapp"
+                            ? "whatsapp"
+                            : tx.source === "excel"
+                              ? "excel"
+                              : "texto"}
                       </span>
                     </div>
                     <p className="font-data mt-0.5 text-xs text-[#787774]">

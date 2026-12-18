@@ -15,6 +15,15 @@ export const CATEGORIES = [
 
 export type Category = (typeof CATEGORIES)[number];
 
+export const TRANSACTION_SOURCES = [
+  "voice",
+  "text",
+  "whatsapp",
+  "excel",
+] as const;
+
+export type TransactionSource = (typeof TRANSACTION_SOURCES)[number];
+
 export const ParsedTransactionSchema = z.object({
   amount: z.number().positive("Valor deve ser maior que zero"),
   type: z.enum(["expense", "income"]),
@@ -33,9 +42,11 @@ export interface TransactionRecord {
   category: Category;
   description: string;
   rawInput: string;
-  source: "voice" | "text";
+  source: TransactionSource;
   occurredAt: string;
   createdAt: string;
+  externalId: string | null;
+  syncedToExcel: number;
 }
 
 export interface BudgetRecord {
@@ -58,4 +69,14 @@ export interface MonthlySummary {
   balance: number;
   byCategory: Array<{ category: Category; total: number }>;
   alerts: BudgetAlert[];
+}
+
+export interface IntegrationConfig {
+  excelItemId: string;
+  excelSheetName: string;
+  evolutionUrl: string;
+  evolutionInstance: string;
+  whatsappAllowedNumber: string;
+  hasMsToken: boolean;
+  hasEvolutionKey: boolean;
 }
