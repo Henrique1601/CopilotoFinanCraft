@@ -103,7 +103,7 @@ export function listTransactions(month?: string): TransactionRecord[] {
     )
     .all(targetMonth) as unknown as TransactionRecord[];
 
-  return rows;
+  return rows.map((row) => ({ ...row }));
 }
 
 export function createTransaction(input: {
@@ -131,7 +131,7 @@ export function createTransaction(input: {
       input.occurredAt
     );
 
-  return db
+  const row = db
     .prepare(
       `SELECT
         id,
@@ -146,6 +146,8 @@ export function createTransaction(input: {
       FROM transactions WHERE id = ?`
     )
     .get(Number(info.lastInsertRowid)) as unknown as TransactionRecord;
+
+  return { ...row };
 }
 
 export function deleteTransaction(id: number): boolean {
@@ -156,11 +158,12 @@ export function deleteTransaction(id: number): boolean {
 
 export function listBudgets(): BudgetRecord[] {
   const db = getDb();
-  return db
+  const rows = db
     .prepare(
       "SELECT category, monthly_limit AS monthlyLimit FROM budgets ORDER BY category ASC"
     )
     .all() as unknown as BudgetRecord[];
+  return rows.map((row) => ({ ...row }));
 }
 
 export function upsertBudget(category: Category, monthlyLimit: number): void {
@@ -229,7 +232,7 @@ export function getMonthlySummary(month?: string): MonthlySummary {
     totalIncome: totals.totalIncome,
     totalExpense: totals.totalExpense,
     balance: totals.totalIncome - totals.totalExpense,
-    byCategory,
+    byCategory: byCategory.map((item) => ({ ...item })),
     alerts,
   };
 }
